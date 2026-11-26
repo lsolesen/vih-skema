@@ -188,6 +188,7 @@
     {
       "week": 2,
       "label": "Opstartsuge",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "holiday", "title": "Ikke startet" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "holiday", "title": "Ikke startet" },
@@ -206,7 +207,10 @@
       ]
     },
     { "week": 4, "label": "Normaluge", "changes": [] },
-    { "week": 5, "label": "Performanceuge", "changes": [
+    { "week": 5, 
+      "label": "Performanceuge", 
+      "excludeFromStats": true,
+      "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Performanceuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Performanceuge" },
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Performanceuge" },
@@ -229,7 +233,10 @@
         { "day": "fre", "start": "08:00", "end": "17:00", "type": "event", "title": "Klar til rejse / event" }
       ]
     },
-    { "week": 9, "label": "Rejseuge", "changes": [
+    { "week": 9, 
+      "label": "Rejseuge", 
+      "excludeFromStats": true,
+      "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
@@ -269,6 +276,7 @@
     {
       "week": 14,
       "label": "Temadage & Påske",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Temadage" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Temadage" },
@@ -333,7 +341,10 @@
         { "day": "tor", "start": "10:20", "end": "11:50", "type": "immersion", "targetBlock": "Inspirationsfag", "title": "Inspirationsfag" }
       ]
     },
-    { "week": 23, "label": "Rejseuge", "changes": [
+    { "week": 23, 
+      "excludeFromStats": true,
+      "label": "Rejseuge", 
+      "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },

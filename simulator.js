@@ -40,6 +40,442 @@ let callbacks = {
 // DOM-referencer (sættes ved initSimulator)
 let dom = {};
 const openPendingWishIds = new Set();
+const liveCsvNotesByCal = {};
+const syncedCalFeeds = new Set();
+const selectedPeriodKeyByCal = {}; // { [calId]: "ALL" | `${groupName}::${idx}` }
+const THEME_WEEKS_STORAGE_KEY = 'vih_sim_theme_weeks_v1';
+
+function loadThemeWeeksMap() {
+    try {
+        const raw = localStorage.getItem(THEME_WEEKS_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveThemeWeeksMap(map) {
+    try {
+        localStorage.setItem(THEME_WEEKS_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+}
+
+function isExcludedThemeWeek(weekObj, calId = null) {
+    if (calId) {
+        const map = loadThemeWeeksMap();
+        const calMap = map[calId];
+        if (calMap && typeof calMap[String(weekObj?.week)] === 'boolean') {
+            return calMap[String(weekObj.week)];
+        }
+    }
+    return Boolean(weekObj && (weekObj.excludeFromStats === true || weekObj.isThemeWeek === true));
+}
+
+function setWeekThemeFlag(calId, weekNum, excluded) {
+    const map = loadThemeWeeksMap();
+    if (!map[calId]) map[calId] = {};
+    map[calId][String(weekNum)] = Boolean(excluded);
+    saveThemeWeeksMap(map);
+}
+
+function fallbackGroupCode(groupName) {
+    const clean = String(groupName || '').trim();
+    if (!clean) return 'GRP';
+    return clean
+        .split(/\s+/)
+        .map(part => part[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 3);
+}
+
+function fallbackPeriodCode(label, idx) {
+    const match = String(label || '').match(/(\d+)/);
+    if (match) return `P${match[1]}`;
+    return `P${idx + 1}`;
+}
+
+function getPeriodEntries(cal) {
+    const periodsByGroup = cal?.periodsByGroup;
+    if (!periodsByGroup || typeof periodsByGroup !== 'object') return [];
+
+    const entries = [];
+    Object.entries(periodsByGroup).forEach(([groupName, groupConfig]) => {
+        const isObjForm = groupConfig && !Array.isArray(groupConfig) && typeof groupConfig === 'object';
+        const rawList = isObjForm ? groupConfig.periods : groupConfig;
+        if (!Array.isArray(rawList)) return;
+
+        const groupCode = (isObjForm && groupConfig.code)
+            ? String(groupConfig.code).trim()
+            : fallbackGroupCode(groupName);
+
+        rawList.forEach((p, idx) => {
+            if (!p || typeof p !== 'object') return;
+            const fromWeek = Number(p.fromWeek);
+            const toWeek = Number(p.toWeek);
+            if (Number.isNaN(fromWeek) || Number.isNaN(toWeek)) return;
+
+            const label = p.label || `Periode ${idx + 1}`;
+            const periodCode = p.code
+                ? String(p.code).trim()
+                : fallbackPeriodCode(label, idx);
+
+            entries.push({
+                key: `${groupName}::${idx}`,
+                groupName,
+                groupCode,
+                label,
+                periodCode,
+                shortLabel: `${groupName}: ${label}`,
+                fromWeek: Math.min(fromWeek, toWeek),
+                toWeek: Math.max(fromWeek, toWeek),
+                color: p.color || null
+            });
+        });
+    });
+    return entries;
+}
+
+function getPeriodGroups(cal) {
+    const entries = getPeriodEntries(cal);
+    const groupsMap = new Map();
+    entries.forEach(entry => {
+        if (!groupsMap.has(entry.groupName)) {
+            groupsMap.set(entry.groupName, {
+                groupName: entry.groupName,
+                groupCode: entry.groupCode,
+                periods: []
+            });
+        }
+        groupsMap.get(entry.groupName).periods.push(entry);
+    });
+    return Array.from(groupsMap.values());
+}
+
+function getActivePeriodsForWeek(cal, weekNum) {
+    const wk = Number(weekNum);
+    return getPeriodEntries(cal).filter(p => wk >= p.fromWeek && wk <= p.toWeek);
+}
+
+function getSelectedPeriodFilter(cal) {
+    if (!cal) return null;
+    const entries = getPeriodEntries(cal);
+    if (entries.length === 0) return null;
+
+    const chosenKey = selectedPeriodKeyByCal[cal.id] || 'ALL';
+    if (chosenKey === 'ALL') return null;
+
+    const found = entries.find(e => e.key === chosenKey);
+    if (!found) {
+        selectedPeriodKeyByCal[cal.id] = 'ALL';
+        return null;
+    }
+    return found;
+}
+
+function resolveCalendarFeedUrl(calId) {
+    const feeds = SETTINGS.calendarCsvFeeds || {};
+    let rawUrl = feeds[calId];
+
+    if (!rawUrl && calId) {
+        const lower = String(calId).toLowerCase();
+        if (lower.includes('2027') || lower.startsWith('f')) {
+            rawUrl = feeds.f2027 || feeds.f2026;
+        } else if (lower.includes('2026') || lower.startsWith('e')) {
+            rawUrl = feeds.e2026;
+        }
+    }
+
+    if (!rawUrl || String(rawUrl).startsWith('INDSÆT_')) return null;
+    let url = String(rawUrl).trim();
+    if (url.includes('/pubhtml')) {
+        url = url.replace('/pubhtml', '/pub');
+    }
+    if (url.includes('/pub') && !url.includes('output=csv')) {
+        url += (url.includes('?') ? '&' : '?') + 'output=csv';
+    }
+    return url;
+}
+
+function getIsoWeekNumber(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dayNum = dt.getUTCDay() || 7;
+    dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+    return Math.ceil((((dt - yearStart) / 86400000) + 1) / 7);
+}
+
+function parseCsvRows(csvText) {
+    const rows = [];
+    let row = [];
+    let val = '';
+    let inQuotes = false;
+    const firstLine = csvText.split(/\r?\n/)[0] || '';
+    const sep = firstLine.includes(';') && !firstLine.includes(',') ? ';' : ',';
+
+    for (let i = 0; i < csvText.length; i++) {
+        const ch = csvText[i];
+        const next = csvText[i + 1];
+        if (ch === '"' && inQuotes && next === '"') {
+            val += '"';
+            i++;
+        } else if (ch === '"') {
+            inQuotes = !inQuotes;
+        } else if (ch === sep && !inQuotes) {
+            row.push(val.trim());
+            val = '';
+        } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+            if (ch === '\r' && next === '\n') i++;
+            row.push(val.trim());
+            if (row.some(cell => cell !== '')) rows.push(row);
+            row = [];
+            val = '';
+        } else {
+            val += ch;
+        }
+    }
+    if (val !== '' || row.length > 0) {
+        row.push(val.trim());
+        rows.push(row);
+    }
+    return rows;
+}
+
+function parseCellDate(dateCell, monthIdx, fallbackYear) {
+    const s = (dateCell || '').trim();
+    if (!s) return null;
+
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (m) {
+        const a = Number(m[1]);
+        const b = Number(m[2]);
+        const y = Number(m[3]);
+        if (monthIdx >= 1 && monthIdx <= 12) {
+            if (b === monthIdx) return { y, m: b, d: a };
+            if (a === monthIdx) return { y, m: a, d: b };
+        }
+        return { y, m: b, d: a };
+    }
+
+    if (/^\d{1,2}$/.test(s) && monthIdx >= 1 && monthIdx <= 12) {
+        const d = Number(s);
+        if (d >= 1 && d <= 31) return { y: fallbackYear, m: monthIdx, d };
+    }
+
+    return null;
+}
+
+function parseVihCalendarCsv(csvText, fallbackYear = 2026) {
+    const rows = parseCsvRows(csvText);
+    const dayNames = ['Søn', 'Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør'];
+    const monthNames = {
+        januar: 1, februar: 2, marts: 3, april: 4, maj: 5, juni: 6,
+        juli: 7, august: 8, september: 9, oktober: 10, november: 11, december: 12
+    };
+    const rawByWeek = {};
+
+    const topText = rows.slice(0, 4).flat().join(' ');
+    const yearMatch = topText.match(/20\d{2}/);
+    if (yearMatch) fallbackYear = Number(yearMatch[0]);
+
+    const maxCols = Math.max(...rows.map(r => r.length), 0);
+    const colMonthMap = new Array(maxCols).fill(0);
+    let currentMonth = 0;
+    for (let c = 0; c < maxCols; c++) {
+        for (let hr = 0; hr < Math.min(4, rows.length); hr++) {
+            const txt = (rows[hr][c] || '').toLowerCase().trim();
+            if (monthNames[txt]) {
+                currentMonth = monthNames[txt];
+                break;
+            }
+        }
+        colMonthMap[c] = currentMonth;
+    }
+
+    for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < rows[r].length - 1; c++) {
+            const cellVal = (rows[r][c] || '').trim();
+            const leftVal = c > 0 ? (rows[r][c - 1] || '').trim() : '';
+            const isPureDayNum = /^\d{1,2}$/.test(cellVal);
+            if (isPureDayNum && !/^(ma|ti|on|to|fr|lø|sø)/i.test(leftVal)) continue;
+
+            const parsedDate = parseCellDate(cellVal, colMonthMap[c], fallbackYear);
+            const title = (rows[r][c + 1] || '').replace(/\s+/g, ' ').trim();
+            if (!parsedDate || !title) continue;
+
+            const { y, m, d } = parsedDate;
+            const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            const dt = new Date(Date.UTC(y, m - 1, d));
+            if (Number.isNaN(dt.getTime())) continue;
+
+            const isoWeek = getIsoWeekNumber(dateStr);
+            const dayLabel = `${dayNames[dt.getUTCDay()]} ${d}/${m}`;
+
+            if (!rawByWeek[isoWeek]) rawByWeek[isoWeek] = [];
+            rawByWeek[isoWeek].push({ dateStr, dayLabel, title });
+        }
+    }
+
+    const formattedByWeek = {};
+    Object.entries(rawByWeek).forEach(([week, items]) => {
+        items.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+        const grouped = [];
+        items.forEach(item => {
+            const prev = grouped[grouped.length - 1];
+            if (prev && prev.title === item.title) {
+                prev.endDayLabel = item.dayLabel;
+            } else {
+                grouped.push({ startDayLabel: item.dayLabel, endDayLabel: null, title: item.title });
+            }
+        });
+        formattedByWeek[week] = grouped.map(g =>
+            g.endDayLabel
+                ? `${g.startDayLabel} – ${g.endDayLabel}: ${g.title}`
+                : `${g.startDayLabel}: ${g.title}`
+        );
+    });
+
+    return formattedByWeek;
+}
+
+async function syncLiveCalendarCsv(calId, onUpdated) {
+    const feedUrl = resolveCalendarFeedUrl(calId);
+    if (!feedUrl) return;
+
+    const cacheKey = `vih_live_cal_notes_v2_${calId}`;
+    try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached && !liveCsvNotesByCal[calId]) {
+            liveCsvNotesByCal[calId] = JSON.parse(cached);
+        }
+    } catch (_) {}
+
+    if (syncedCalFeeds.has(calId)) return;
+    syncedCalFeeds.add(calId);
+
+    try {
+        const sep = feedUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${feedUrl}${sep}_cb=${Date.now()}`);
+        if (!res.ok) {
+            console.warn('Google Sheets CSV svarede med status:', res.status, 'for', calId);
+            return;
+        }
+        const text = await res.text();
+        const fallbackYear = String(calId).includes('2027') ? 2027 : 2026;
+        const parsed = parseVihCalendarCsv(text, fallbackYear);
+        liveCsvNotesByCal[calId] = parsed;
+        localStorage.setItem(cacheKey, JSON.stringify(parsed));
+        if (typeof onUpdated === 'function') onUpdated();
+    } catch (err) {
+        console.warn('Kunne ikke hente live kalender-CSV for', calId, err);
+    }
+}
+
+function renderWeekCalendarNotes(weekData, cal) {
+    if (!dom.simWeekCalendarNotes || !weekData || !cal) return;
+
+    const activePeriods = getActivePeriodsForWeek(cal, weekData.week);
+    const activePeriodBadgesHtml = activePeriods.length > 0
+        ? `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:0.45rem;">
+            <span style="font-size:0.69rem; font-weight:700; color:#64748b;">Aktive fagperioder:</span>
+            ${activePeriods.map(p => {
+                const dot = p.color
+                    ? `<span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:${p.color}; margin-right:4px;"></span>`
+                    : '';
+                return `<span style="font-size:0.69rem; font-weight:700; color:#334155; background:#f1f5f9; border:1px solid #cbd5e1; padding:2px 7px; border-radius:999px; display:inline-flex; align-items:center;">${dot}${p.groupName}: ${p.label}</span>`;
+            }).join('')}
+           </div>`
+        : '';
+
+    const feedUrl = resolveCalendarFeedUrl(cal.id);
+    if (!feedUrl) {
+        if (!activePeriodBadgesHtml) {
+            dom.simWeekCalendarNotes.style.display = 'none';
+            dom.simWeekCalendarNotes.innerHTML = '';
+            return;
+        }
+        dom.simWeekCalendarNotes.style.display = 'block';
+        dom.simWeekCalendarNotes.innerHTML = activePeriodBadgesHtml;
+        return;
+    }
+
+    const calNotesMap = liveCsvNotesByCal[cal.id];
+    dom.simWeekCalendarNotes.style.display = 'block';
+
+    if (!calNotesMap) {
+        dom.simWeekCalendarNotes.innerHTML = `
+            ${activePeriodBadgesHtml}
+            <div class="sim-week-notes-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>📅 <strong>Planlægningskalender · Uge ${weekData.week}</strong></span>
+                <span style="font-size:0.68rem; color:#64748b;">Henter fra Google Sheets…</span>
+            </div>
+        `;
+        return;
+    }
+
+    const rawNotes = calNotesMap[String(weekData.week)] || [];
+
+    if (rawNotes.length === 0) {
+        dom.simWeekCalendarNotes.innerHTML = `
+            ${activePeriodBadgesHtml}
+            <div class="sim-week-notes-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>📅 <strong>Planlægningskalender · Uge ${weekData.week}</strong></span>
+                <span style="font-size:0.68rem; color:#15803d; font-weight:600;">● Synkroniseret med Google Sheets</span>
+            </div>
+            <div style="font-size:0.74rem; color:#64748b;">Ingen særskilte punkter noteret i planlægningskalenderen for denne uge.</div>
+        `;
+        return;
+    }
+
+    dom.simWeekCalendarNotes.innerHTML = `
+        ${activePeriodBadgesHtml}
+        <div class="sim-week-notes-header" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>📅 <strong>Planlægningskalender · Uge ${weekData.week}</strong></span>
+            <span style="font-size:0.68rem; color:#15803d; font-weight:600;">● Synkroniseret med Google Sheets</span>
+        </div>
+        <div class="sim-week-notes-list">
+            ${rawNotes.map(note => `<span class="sim-week-note-pill">${note}</span>`).join('')}
+        </div>
+    `;
+}
+
+function getChangeImpactSummary(changeObj, dayKey, baseSchedule, useBufferRescue) {
+    const cStart = timeToMinutes(changeObj.start || '08:00');
+    const cEnd = timeToMinutes(changeObj.end || '16:00');
+
+    const overlappingBase = baseSchedule.filter(entry => {
+        if (entry.day !== dayKey || MEAL_TITLES.includes(entry.title)) return false;
+        const overlap = Math.min(timeToMinutes(entry.end), cEnd) - Math.max(timeToMinutes(entry.start), cStart);
+        return overlap > 10;
+    });
+
+    if (overlappingBase.length === 0) return '';
+
+    const teachingTitles = [];
+    let hitBufferOnly = true;
+
+    overlappingBase.forEach(entry => {
+        if (entry.title === 'BUFFER') {
+            if (!useBufferRescue) teachingTitles.push('BUFFER');
+        } else if (isEntryTeaching(entry, SETTINGS, state.customBlocks)) {
+            hitBufferOnly = false;
+            teachingTitles.push(entry.title);
+        }
+    });
+
+    const uniqueTitles = Array.from(new Set(teachingTitles));
+    if (uniqueTitles.length > 0) {
+        return `<div class="macro-impact-line">⏸️ ${uniqueTitles.join(', ')}</div>`;
+    }
+    if (hitBufferOnly) {
+        return `<div class="macro-impact-line">⏸️ BUFFER</div>`;
+    }
+    return '';
+}
 
 export function getActiveCalendar() {
     if (!dom.semesterSelect || scannedCalendars.length === 0) return null;
@@ -49,18 +485,20 @@ export function getActiveCalendar() {
     const cal = JSON.parse(JSON.stringify(baseCal));
     if (!cal.wishes) cal.wishes = [];
 
+    const themeMap = loadThemeWeeksMap()[cal.id] || {};
     cal.weeks.forEach(w => {
+        if (typeof themeMap[String(w.week)] === 'boolean') {
+            w.excludeFromStats = themeMap[String(w.week)];
+        }
         (w.changes || []).forEach((c, idx) => {
             c._source = 'base';
             c._baseIdx = idx;
         });
     });
 
-    // 1. Egne ønsker fra localStorage
     const extraWishes = state.customWishesByCal[cal.id] || [];
     extraWishes.forEach(cw => cal.wishes.push({ ...cw, _customWish: true }));
 
-    // 2. Fjern slettede/redigerede base-ændringer
     const ovData = state.weekOverridesByCal[cal.id] || { added: [], removed: [] };
     (ovData.removed || []).forEach(rem => {
         const wObj = cal.weeks.find(w => w.week === rem.week);
@@ -73,7 +511,6 @@ export function getActiveCalendar() {
         }
     });
 
-    // 3. Fastlagte ønsker
     const extraPlacements = state.wishPlacementsByCal[cal.id] || [];
     extraPlacements.forEach(pl => {
         const wObj = cal.weeks.find(w => w.week === pl.week);
@@ -83,7 +520,6 @@ export function getActiveCalendar() {
         }
     });
 
-    // 4. Lokale uge-overrides
     (ovData.added || []).forEach(ov => {
         const wObj = cal.weeks.find(w => w.week === ov.week);
         if (wObj) {
@@ -99,11 +535,13 @@ function hasLocalCalendarEdits(calId) {
     const extraPlacements = state.wishPlacementsByCal[calId] || [];
     const extraWishes = state.customWishesByCal[calId] || [];
     const ov = state.weekOverridesByCal[calId] || { added: [], removed: [] };
+    const themeMap = loadThemeWeeksMap()[calId] || {};
     return (
         extraPlacements.length > 0 ||
         extraWishes.length > 0 ||
         (ov.added && ov.added.length > 0) ||
-        (ov.removed && ov.removed.length > 0)
+        (ov.removed && ov.removed.length > 0) ||
+        Object.keys(themeMap).length > 0
     );
 }
 
@@ -303,7 +741,6 @@ function suggestPlacementsForWish(wish, simulatedWeeks, blockStats) {
                 }
             });
 
-            // Tjek om tidsrummet allerede overlapper med et andet arrangement (fx Outro)
             const overlappingEvents = dayObj.changes.filter(c =>
                 c.type !== 'holiday' &&
                 c.type !== 'cancel' &&
@@ -473,7 +910,6 @@ function renderWishesSection(cal, simulatedWeeks, blockStats) {
             `;
         }).join('');
 
-        // Forhåndsvælg første ønskede uge i dropdownen (eller bedste forslag hvis ingen uge er ønsket)
         const firstPrefWeek = hasPrefWeeks
             ? w.preferredWeeks.map(Number).find(pw => cal.weeks.some(wk => Number(wk.week) === pw))
             : null;
@@ -576,7 +1012,6 @@ function renderWishesSection(cal, simulatedWeeks, blockStats) {
     });
 }
 
-// --- OVERRIDE MODAL HJÆLPERE ---
 function populateOverrideWeekOptions(cal, selectedWeekNum) {
     if (!dom.overrideWeekSelect || !cal) return;
     dom.overrideWeekSelect.innerHTML = cal.weeks
@@ -658,30 +1093,43 @@ export function renderSemesterSimulation() {
         return;
     }
 
+    const activeCalId = cal.id;
     const useBuffer = dom.simUseBuffer ? dom.simUseBuffer.checked : true;
     const weeks = cal.weeks || [];
     if (state.selectedSimWeekIndex >= weeks.length) state.selectedSimWeekIndex = 0;
 
     const simulatedWeeks = weeks.map(w => ({
         ...w,
+        _isThemeWeek: isExcludedThemeWeek(w, activeCalId),
         days: simulateWeek(w, state.currentSchedule, useBuffer)
     }));
 
-    // 1. Sammentæl fagblokke (kun undervisningsbrikker tæller)
-    const blockStats = {};
+    syncLiveCalendarCsv(activeCalId, () => {
+        const currentCal = getActiveCalendar();
+        if (!currentCal || currentCal.id !== activeCalId) return;
+        const activeWeek = simulatedWeeks[state.selectedSimWeekIndex];
+        if (activeWeek) renderWeekCalendarNotes(activeWeek, currentCal);
+    });
+
+    // Sammentæl fuldt semester først til ønske-forslag
+    const fullBlockStats = {};
     state.currentSchedule.forEach(e => {
-        if (isEntryTeaching(e, SETTINGS, state.customBlocks) && !blockStats[e.title]) {
-            blockStats[e.title] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
+        if (isEntryTeaching(e, SETTINGS, state.customBlocks) && !fullBlockStats[e.title]) {
+            fullBlockStats[e.title] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
         }
     });
 
     let normalWeeksCount = 0;
+    let countedWeeksCount = 0;
     let holidayDaysCount = 0;
     let totalTeachingHours = 0;
     const dayNormalCounts = { man: 0, tir: 0, ons: 0, tor: 0, fre: 0 };
 
     simulatedWeeks.forEach(w => {
         if (!w.changes || w.changes.length === 0) normalWeeksCount++;
+        if (w._isThemeWeek) return;
+
+        countedWeeksCount++;
         let weekTeachingMin = 0;
 
         DAY_KEYS.forEach(d => {
@@ -692,27 +1140,27 @@ export function renderSemesterSimulation() {
             state.currentSchedule
                 .filter(e => e.day === d && isEntryTeaching(e, SETTINGS, state.customBlocks))
                 .forEach(e => {
-                    blockStats[e.title].plannedCount += 1;
-                    blockStats[e.title].plannedMin += Math.max(timeToMinutes(e.end) - timeToMinutes(e.start), 0);
+                    fullBlockStats[e.title].plannedCount += 1;
+                    fullBlockStats[e.title].plannedMin += Math.max(timeToMinutes(e.end) - timeToMinutes(e.start), 0);
                 });
 
             dObj.items.forEach(item => {
                 if (item.simStatus === 'normal' || item.simStatus === 'rescued') {
                     const key = item.rescuedTitle || item.title;
                     if (item.isTeaching) {
-                        if (blockStats[key]) {
-                            blockStats[key].actualCount += 1;
-                            blockStats[key].actualMin += item.effectiveMinutes;
+                        if (fullBlockStats[key]) {
+                            fullBlockStats[key].actualCount += 1;
+                            fullBlockStats[key].actualMin += item.effectiveMinutes;
                         }
                         weekTeachingMin += item.effectiveMinutes;
                     }
                 } else if (item.simStatus === 'immersion' && item.targetBlock) {
-                    if (!blockStats[item.targetBlock]) {
-                        blockStats[item.targetBlock] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
+                    if (!fullBlockStats[item.targetBlock]) {
+                        fullBlockStats[item.targetBlock] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
                     }
-                    blockStats[item.targetBlock].actualCount += 1;
-                    blockStats[item.targetBlock].actualMin += item.effectiveMinutes;
-                    blockStats[item.targetBlock].immersionMin += item.effectiveMinutes;
+                    fullBlockStats[item.targetBlock].actualCount += 1;
+                    fullBlockStats[item.targetBlock].actualMin += item.effectiveMinutes;
+                    fullBlockStats[item.targetBlock].immersionMin += item.effectiveMinutes;
                     if (isBlockTitleTeaching(item.targetBlock, SETTINGS, state.customBlocks)) {
                         weekTeachingMin += item.effectiveMinutes;
                     }
@@ -725,18 +1173,17 @@ export function renderSemesterSimulation() {
         totalTeachingHours += (weekTeachingMin / 60);
     });
 
-    renderWishesSection(cal, simulatedWeeks, blockStats);
+    renderWishesSection(cal, simulatedWeeks, fullBlockStats);
     if (state.activeTab !== 'tab-semester') return;
 
-    // 2. KPI-kort (klokketimer)
-    const avgHours = weeks.length > 0 ? (totalTeachingHours / weeks.length).toFixed(1) : 0;
+    const avgHours = countedWeeksCount > 0 ? (totalTeachingHours / countedWeeksCount).toFixed(1) : '0.0';
     const meetsSemRequirement = parseFloat(avgHours) >= 21;
     if (dom.simKpiRow) {
         dom.simKpiRow.innerHTML = `
             <div class="sim-kpi-box">
                 <div class="sim-kpi-label">Semesterlængde</div>
                 <div class="sim-kpi-val">${weeks.length} uger</div>
-                <div class="sim-kpi-sub">${cal.name}</div>
+                <div class="sim-kpi-sub">${countedWeeksCount} talt i fagregnskab · ${cal.name}</div>
             </div>
             <div class="sim-kpi-box">
                 <div class="sim-kpi-label">100 % Normaluger</div>
@@ -756,52 +1203,186 @@ export function renderSemesterSimulation() {
         `;
     }
 
-    // 3. Fagblok-regnskab
+    // Optælling pr. fagblok (hele semesteret eller valgt periode)
+    const periodEntries = getPeriodEntries(cal);
+    const periodGroups = getPeriodGroups(cal);
+    const activePeriodFilter = getSelectedPeriodFilter(cal);
+
+    const periodBlockStats = {};
+    state.currentSchedule.forEach(e => {
+        if (isEntryTeaching(e, SETTINGS, state.customBlocks) && !periodBlockStats[e.title]) {
+            periodBlockStats[e.title] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
+        }
+    });
+
+    simulatedWeeks.forEach(w => {
+        if (w._isThemeWeek) return;
+        const wkNum = Number(w.week);
+        if (activePeriodFilter && (wkNum < activePeriodFilter.fromWeek || wkNum > activePeriodFilter.toWeek)) {
+            return;
+        }
+
+        DAY_KEYS.forEach(d => {
+            const dObj = w.days[d];
+            state.currentSchedule
+                .filter(e => e.day === d && isEntryTeaching(e, SETTINGS, state.customBlocks))
+                .forEach(e => {
+                    periodBlockStats[e.title].plannedCount += 1;
+                    periodBlockStats[e.title].plannedMin += Math.max(timeToMinutes(e.end) - timeToMinutes(e.start), 0);
+                });
+
+            dObj.items.forEach(item => {
+                if (item.simStatus === 'normal' || item.simStatus === 'rescued') {
+                    const key = item.rescuedTitle || item.title;
+                    if (item.isTeaching && periodBlockStats[key]) {
+                        periodBlockStats[key].actualCount += 1;
+                        periodBlockStats[key].actualMin += item.effectiveMinutes;
+                    }
+                } else if (item.simStatus === 'immersion' && item.targetBlock) {
+                    if (!periodBlockStats[item.targetBlock]) {
+                        periodBlockStats[item.targetBlock] = { plannedCount: 0, plannedMin: 0, actualCount: 0, actualMin: 0, immersionMin: 0 };
+                    }
+                    periodBlockStats[item.targetBlock].actualCount += 1;
+                    periodBlockStats[item.targetBlock].actualMin += item.effectiveMinutes;
+                    periodBlockStats[item.targetBlock].immersionMin += item.effectiveMinutes;
+                }
+            });
+        });
+    });
+
     if (dom.semesterStatsContainer) {
-        const rowsHtml = Object.entries(blockStats).map(([title, st]) => {
+        let pillsHtml = '';
+        if (periodEntries.length > 0) {
+            const allBtnStyle = `padding:2px 7px; border-radius:999px; border:1px solid ${!activePeriodFilter ? '#0f172a' : '#cbd5e1'}; background:${!activePeriodFilter ? '#0f172a' : '#f8fafc'}; color:${!activePeriodFilter ? '#ffffff' : '#334155'}; font-size:0.67rem; font-weight:700; cursor:pointer;`;
+
+            const groupRowsHtml = periodGroups.map(grp => {
+                const itemBtns = grp.periods.map(p => {
+                    const isSel = activePeriodFilter && activePeriodFilter.key === p.key;
+                    const dotHtml = p.color
+                        ? `<span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:${isSel ? '#ffffff' : p.color}; margin-right:3px;"></span>`
+                        : '';
+                    return `<button type="button" class="sim-period-pill ${isSel ? 'is-active' : ''}" data-period-key="${p.key}" title="${grp.groupName}: ${p.label} (uge ${p.fromWeek}–${p.toWeek})" style="padding:2px 6px; border-radius:999px; border:1px solid ${isSel ? '#0f172a' : '#cbd5e1'}; background:${isSel ? '#0f172a' : '#f8fafc'}; color:${isSel ? '#ffffff' : '#334155'}; font-size:0.66rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center;">${dotHtml}${p.label}</button>`;
+                }).join('');
+
+                return `
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
+                        <span style="font-size:0.67rem; font-weight:800; color:#475569; margin-right:1px;">${grp.groupName}:</span>
+                        ${itemBtns}
+                    </div>
+                `;
+            }).join('');
+
+            pillsHtml = `
+                <div class="sim-period-pills" style="display:flex; flex-direction:column; gap:4px; margin-bottom:0.6rem;">
+                    <div>
+                        <button type="button" class="sim-period-pill ${!activePeriodFilter ? 'is-active' : ''}" data-period-key="ALL" style="${allBtnStyle}">Alle</button>
+                    </div>
+                    ${groupRowsHtml}
+                </div>
+            `;
+        }
+
+        const rowsHtml = Object.entries(periodBlockStats).map(([title, st]) => {
             const pHours = (st.plannedMin / 60).toFixed(1);
             const aHours = (st.actualMin / 60).toFixed(1);
-            const diffHours = ((st.actualMin - st.plannedMin) / 60).toFixed(1);
-            const diffSign = diffHours > 0 ? `+${diffHours}` : diffHours;
-            const diffColor = diffHours < -3 ? '#dc2626' : (diffHours > 0 ? '#16a34a' : '#475569');
+
+            const countDiff = st.actualCount - st.plannedCount;
+            const countSign = countDiff > 0 ? `+${countDiff}` : `${countDiff}`;
+            const countColor = countDiff < -2 ? '#dc2626' : (countDiff > 0 ? '#16a34a' : '#334155');
+
+            const diffHoursNum = (st.actualMin - st.plannedMin) / 60;
+            const diffHours = diffHoursNum.toFixed(1);
+            const diffSign = diffHoursNum > 0 ? `+${diffHours}` : diffHours;
+            const diffColor = diffHoursNum < -3 ? '#dc2626' : (diffHoursNum > 0 ? '#16a34a' : '#64748b');
+
             const { color } = getBlockColors({ title }, SETTINGS, state.customBlocks);
-            const immersionNote = st.immersionMin > 0
-                ? `<div style="font-size:0.68rem; color:#15803d; font-weight:600;">heraf +${(st.immersionMin / 60).toFixed(1)}t fordybelse</div>`
+
+            const isHighlightedGroup = Boolean(
+                activePeriodFilter &&
+                (
+                    title.trim().toLowerCase() === activePeriodFilter.groupName.trim().toLowerCase() ||
+                    title.trim().toLowerCase().startsWith(activePeriodFilter.groupName.trim().toLowerCase() + ' ')
+                )
+            );
+
+            const accentColor = activePeriodFilter?.color || color || '#2563eb';
+            const rowStyle = isHighlightedGroup
+                ? `background: rgba(15, 23, 42, 0.035); box-shadow: inset 3px 0 0 ${accentColor};`
                 : '';
+
+            const activePeriodNote = isHighlightedGroup
+                ? `<div class="sim-sub-note" style="color:${accentColor}; font-weight:700;">${activePeriodFilter.label}</div>`
+                : '';
+
+            const immersionNote = st.immersionMin > 0
+                ? `<div class="sim-sub-note" style="color:#15803d; font-weight:600;">+${(st.immersionMin / 60).toFixed(1)}t fordybelse</div>`
+                : '';
+
             return `
-                <tr>
+                <tr style="${rowStyle}">
                     <td>
-                        <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:6px;"></span><strong>${title}</strong>
+                        <div class="sim-fag-name">
+                            <span class="sim-fag-dot" style="background:${color};"></span>
+                            <span>${title}</span>
+                        </div>
+                        ${activePeriodNote}
                         ${immersionNote}
                     </td>
-                    <td>${st.plannedCount}x (${pHours}t)</td>
-                    <td><strong>${st.actualCount}x (${aHours}t)</strong></td>
-                    <td style="color:${diffColor};font-weight:800;">${diffSign}t</td>
+                    <td class="sim-num-cell">
+                        <div class="sim-main-num">${st.plannedCount}x</div>
+                        <div class="sim-sub-note">${pHours}t</div>
+                    </td>
+                    <td class="sim-num-cell">
+                        <div class="sim-main-num"><strong>${st.actualCount}x</strong></div>
+                        <div class="sim-sub-note">${aHours}t</div>
+                    </td>
+                    <td class="sim-num-cell">
+                        <div class="sim-main-num" style="color:${countColor}; font-weight:800;">${countSign}x</div>
+                        <div class="sim-sub-note" style="color:${diffColor}; font-weight:700;">${diffSign}t</div>
+                    </td>
                 </tr>
             `;
         }).join('');
 
         dom.semesterStatsContainer.innerHTML = `
-            <table class="sim-table">
-                <thead><tr><th>Undervisningsfag</th><th>Planlagt</th><th>Reelt</th><th>Forskel</th></tr></thead>
+            ${pillsHtml}
+            <table class="sim-table sim-compact-stats-table">
+                <thead>
+                    <tr>
+                        <th>Fag</th>
+                        <th class="sim-num-cell">Plan</th>
+                        <th class="sim-num-cell">Reelt</th>
+                        <th class="sim-num-cell">Forskel</th>
+                    </tr>
+                </thead>
                 <tbody>${rowsHtml}</tbody>
             </table>
         `;
+
+        dom.semesterStatsContainer.querySelectorAll('.sim-period-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectedPeriodKeyByCal[activeCalId] = btn.dataset.periodKey || 'ALL';
+                renderSemesterSimulation();
+            });
+        });
     }
 
-    // 4. Ugevælger & proportional uge-tidslinje
     if (dom.simWeekSelect) {
         dom.simWeekSelect.innerHTML = '';
         simulatedWeeks.forEach((w, idx) => {
             const opt = document.createElement('option');
             opt.value = idx;
-            opt.textContent = `Uge ${w.week} – ${w.label || 'Normaluge'}`;
+            opt.textContent = `Uge ${w.week} – ${w.label || 'Normaluge'}${w._isThemeWeek ? ' (Temauge)' : ''}`;
             dom.simWeekSelect.appendChild(opt);
         });
         dom.simWeekSelect.value = state.selectedSimWeekIndex;
     }
 
     const currentSimWeek = simulatedWeeks[state.selectedSimWeekIndex];
+    if (dom.simExcludeThemeWeek && currentSimWeek) {
+        dom.simExcludeThemeWeek.checked = currentSimWeek._isThemeWeek;
+    }
+
     if (dom.simWeekDetail && currentSimWeek) {
         const SIM_START_HOUR = 7;
         const SIM_END_HOUR = 21.5;
@@ -891,9 +1472,45 @@ export function renderSemesterSimulation() {
         });
     }
 
-    // 5. Makro-tabel over hele semesteret
+    if (currentSimWeek) {
+        renderWeekCalendarNotes(currentSimWeek, cal);
+    }
+
     if (dom.semesterTableContainer) {
+        const hasPeriodCols = periodGroups.length > 0;
+        const periodHeadersHtml = periodGroups.map(grp =>
+            `<th class="macro-period-th" title="${grp.groupName}">${grp.groupCode}</th>`
+        ).join('');
+
         const macroRows = simulatedWeeks.map((w, idx) => {
+            const wkNum = Number(w.week);
+
+            const periodColsHtml = periodGroups.map(grp => {
+                const activeP = grp.periods.find(p => wkNum >= p.fromWeek && wkNum <= p.toWeek);
+                if (!activeP) {
+                    return `<td class="macro-period-cell" title="${grp.groupName}: Ingen periode i uge ${w.week}"></td>`;
+                }
+                const isStart = wkNum === Number(activeP.fromWeek);
+                const isEnd = wkNum === Number(activeP.toWeek);
+                const barColor = w._isThemeWeek ? '#cbd5e1' : (activeP.color || '#94a3b8');
+                const clsList = [
+                    'macro-period-bar',
+                    isStart ? 'is-start' : '',
+                    isEnd ? 'is-end' : '',
+                    w._isThemeWeek ? 'is-theme-week' : ''
+                ].filter(Boolean).join(' ');
+
+                const startCodeHtml = isStart
+                    ? `<span class="macro-period-code">${activeP.periodCode}</span>`
+                    : '';
+
+                return `
+                    <td class="macro-period-cell" title="${grp.groupName} (${grp.groupCode}): ${activeP.label} · Uge ${activeP.fromWeek}–${activeP.toWeek}${w._isThemeWeek ? ' (Temauge)' : ''}">
+                        <div class="${clsList}" style="background:${barColor};">${startCodeHtml}</div>
+                    </td>
+                `;
+            }).join('');
+
             const cells = DAY_KEYS.map(d => {
                 const chgs = w.days[d].changes;
                 if (chgs.length === 0) return `<td class="macro-cell-normal">✓ Normal</td>`;
@@ -902,24 +1519,43 @@ export function renderSemesterSimulation() {
                 const cls = hasHoliday ? 'macro-cell-holiday' : (isAllCancel ? 'macro-cell-closed' : 'macro-cell-changed');
                 const txt = chgs.map(c => {
                     const prefix = c.type === 'holiday' ? '🔒 ' : (c.type === 'cancel' ? '🚫 ' : '');
-                    return `${prefix}${c.title} <small>(${c.start}-${c.end})</small>`;
-                }).join('<br>');
+                    const timeText = (c.start && c.end) ? `${c.start}–${c.end}` : '';
+                    const impactHtml = w._isThemeWeek
+                        ? ''
+                        : getChangeImpactSummary(c, d, state.currentSchedule, useBuffer);
+                    return `
+                        <div class="macro-change-item">
+                            ${timeText ? `<div class="macro-change-time">${timeText}</div>` : ''}
+                            <div class="macro-change-title">${prefix}${c.title}</div>
+                            ${impactHtml}
+                        </div>
+                    `;
+                }).join('<hr class="macro-change-divider">');
                 return `<td class="${cls}">${txt}</td>`;
             }).join('');
 
+            const themeInline = w._isThemeWeek
+                ? ` <span class="macro-theme-inline">(Temauge)</span>`
+                : '';
+
             return `
-                <tr style="cursor:pointer;" data-week-idx="${idx}" title="Klik for at inspicere uge ${w.week}">
-                    <td><strong>Uge ${w.week}</strong><br><small style="color:#64748b;">${w.label || ''}</small></td>
+                <tr class="macro-week-row" data-week-idx="${idx}" title="Klik for at inspicere uge ${w.week}">
+                    <td class="macro-week-cell">
+                        <strong>Uge ${w.week}</strong>${themeInline}
+                        <div class="macro-week-label">${w.label || ''}</div>
+                    </td>
+                    ${periodColsHtml}
                     ${cells}
                 </tr>
             `;
         }).join('');
 
         dom.semesterTableContainer.innerHTML = `
-            <table class="sim-table">
+            <table class="sim-table macro-overview-table ${hasPeriodCols ? 'has-period-cols' : ''}">
                 <thead>
                     <tr>
-                        <th style="width:140px;">Uge</th>
+                        <th class="macro-week-th">Uge</th>
+                        ${periodHeadersHtml}
                         <th>Mandag (${dayNormalCounts.man} normale)</th>
                         <th>Tirsdag (${dayNormalCounts.tir} normale)</th>
                         <th>Onsdag (${dayNormalCounts.ons} normale)</th>
@@ -961,6 +1597,7 @@ export function initSimulator(customCallbacks = {}) {
     dom = {
         semesterSelect: document.getElementById('semester-select'),
         simUseBuffer: document.getElementById('sim-use-buffer'),
+        simExcludeThemeWeek: document.getElementById('sim-exclude-theme-week'),
         simProtoName: document.getElementById('sim-proto-name'),
         simKpiRow: document.getElementById('sim-kpi-row'),
         simWishesContainer: document.getElementById('sim-wishes-container'),
@@ -976,9 +1613,9 @@ export function initSimulator(customCallbacks = {}) {
         btnNextWeek: document.getElementById('btn-next-week'),
         btnAddWeekOverride: document.getElementById('btn-add-week-override'),
         simWeekDetail: document.getElementById('sim-week-detail'),
+        simWeekCalendarNotes: document.getElementById('sim-week-calendar-notes'),
         btnExportSimImage: document.getElementById('btn-export-sim-image'),
 
-        // Wish modal
         wishModal: document.getElementById('wish-modal'),
         wishForm: document.getElementById('wish-form'),
         wishTitleInput: document.getElementById('wish-title'),
@@ -989,7 +1626,6 @@ export function initSimulator(customCallbacks = {}) {
         wishEndInput: document.getElementById('wish-end'),
         wishPrefWeeksInput: document.getElementById('wish-preferred-weeks'),
 
-        // Override modal
         overrideModal: document.getElementById('week-override-modal'),
         overrideModalTitle: document.getElementById('override-modal-title'),
         overrideForm: document.getElementById('week-override-form'),
@@ -1006,7 +1642,15 @@ export function initSimulator(customCallbacks = {}) {
 
     populateSemesterDropdown();
 
-    // Wish modal events
+    dom.simExcludeThemeWeek?.addEventListener('change', (e) => {
+        const cal = getActiveCalendar();
+        if (!cal) return;
+        const currentWeek = cal.weeks[state.selectedSimWeekIndex];
+        if (!currentWeek) return;
+        setWeekThemeFlag(cal.id, currentWeek.week, e.target.checked);
+        renderSemesterSimulation();
+    });
+
     if (dom.wishTypeSelect && dom.wishTargetBlockGroup) {
         dom.wishTypeSelect.addEventListener('change', () => {
             dom.wishTargetBlockGroup.style.display = dom.wishTypeSelect.value === 'immersion' ? 'flex' : 'none';
@@ -1061,7 +1705,6 @@ export function initSimulator(customCallbacks = {}) {
         });
     }
 
-    // Week override modal events
     if (dom.overrideTypeSelect && dom.overrideTargetBlockGroup) {
         dom.overrideTypeSelect.addEventListener('change', () => {
             dom.overrideTargetBlockGroup.style.display = dom.overrideTypeSelect.value === 'immersion' ? 'flex' : 'none';
@@ -1182,7 +1825,6 @@ export function initSimulator(customCallbacks = {}) {
         });
     }
 
-    // Simulator controls
     dom.semesterSelect?.addEventListener('change', () => {
         state.selectedSimWeekIndex = 0;
         callbacks.syncUrlState();
@@ -1195,7 +1837,10 @@ export function initSimulator(customCallbacks = {}) {
         if (e) e.stopPropagation();
         const cal = getActiveCalendar();
         if (!cal) return;
-        if (confirm('Vil du nulstille alle dine lokale ønsker og kalender-overrides for dette semester?')) {
+        if (confirm('Vil du nulstille alle dine lokale ønsker, temauge-markeringer og kalender-overrides for dette semester?')) {
+            const map = loadThemeWeeksMap();
+            delete map[cal.id];
+            saveThemeWeeksMap(map);
             resetLocalCalendarEdits(cal.id);
             renderSemesterSimulation();
         }
@@ -1209,6 +1854,8 @@ export function initSimulator(customCallbacks = {}) {
         const cleanCal = JSON.parse(JSON.stringify(cal));
         (cleanCal.wishes || []).forEach(w => { delete w._customWish; });
         cleanCal.weeks.forEach(w => {
+            if (w.excludeFromStats === false) delete w.excludeFromStats;
+            delete w.isThemeWeek;
             (w.changes || []).forEach(c => {
                 delete c._fromBrowser;
                 delete c._source;

@@ -6,6 +6,11 @@ export const VIH_SKEMA_SETTINGS = {
         pixelPerHour: 56   // 56px pr. time
     },
 
+    calendarCsvFeeds: {
+        e2026: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSJIq6WxWCdzguR_g8LujccFU1V7zqcBYDw_MXz_GynuXl_5FbzfgJtvIWiPr_n5Pm2zOQ_GNorxBk2/pub?gid=1483512414&single=true&output=csv",
+        f2026: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSJIq6WxWCdzguR_g8LujccFU1V7zqcBYDw_MXz_GynuXl_5FbzfgJtvIWiPr_n5Pm2zOQ_GNorxBk2/pub?gid=273823055&single=true&output=csv"
+    },
+
     // 2. Faste brikker i paletten
     defaultBlocks: [
         { id: "b_idraet1", title: "Idræt 1", color: "#38bdf8", textColor: "#0f172a", defaultDuration: 90, isTeaching: true },

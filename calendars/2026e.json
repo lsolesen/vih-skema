@@ -231,6 +231,7 @@
     {
       "week": 38,
       "label": "Rejseuge",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
@@ -270,6 +271,7 @@
     {
       "week": 42,
       "label": "Frivillighedsuge",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Frivillighedsuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Frivillighedsuge" },
@@ -300,6 +302,7 @@
     {
       "week": 46,
       "label": "Rejseuge",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },

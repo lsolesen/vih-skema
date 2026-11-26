@@ -1,6 +1,38 @@
 {
   "id": "f2027",
   "name": "Forår 2027 (Uge 1–25)",
+  "periodsByGroup": {
+    "Idræt 1": {
+      "code": "I1",
+      "periods": [
+        { "label": "Periode 1", "code": "P1", "fromWeek": 2, "toWeek": 8, "color": "#3b82f6" },
+        { "label": "Periode 2", "code": "P2", "fromWeek": 10, "toWeek": 17, "color": "#0284c7" },
+        { "label": "Periode 3", "code": "P3", "fromWeek": 18, "toWeek": 25, "color": "#1d4ed8" }
+      ]
+    },
+    "Idræt 2": {
+      "code": "I2",
+      "periods": [
+        { "label": "Periode 1", "code": "P1", "fromWeek": 2, "toWeek": 8, "color": "#38bdf8" },
+        { "label": "Periode 2", "code": "P2", "fromWeek": 10, "toWeek": 17, "color": "#2563eb" },
+        { "label": "Periode 3", "code": "P3", "fromWeek": 18, "toWeek": 25, "color": "#1e40af" }
+      ]
+    },
+    "Kompetencefag": {
+      "code": "K",
+      "periods": [
+        { "label": "Periode 1", "code": "P1", "fromWeek": 2, "toWeek": 12, "color": "#22c55e" },
+        { "label": "Periode 2", "code": "P2", "fromWeek": 13, "toWeek": 25, "color": "#15803d" }
+      ]
+    },
+    "Inspirationsfag": {
+      "code": "Ins",
+      "periods": [
+        { "label": "Periode 1", "code": "P1", "fromWeek": 2, "toWeek": 12, "color": "#f59e0b" },
+        { "label": "Periode 2", "code": "P2", "fromWeek": 13, "toWeek": 25, "color": "#d97706" }
+      ]
+    }
+  },
   "wishes": [
     {
       "id": "w_f_brand",
@@ -176,6 +208,7 @@
     {
       "week": 1,
       "label": "Opstartsuge",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "holiday", "title": "Ikke startet" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "holiday", "title": "Ikke startet" },
@@ -196,6 +229,7 @@
     {
     "week": 5,
     "label": "Performanceuge",
+    "excludeFromStats": true,
     "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Performanceuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Performanceuge" },
@@ -220,7 +254,10 @@
         { "day": "fre", "start": "08:00", "end": "17:00", "type": "event", "title": "Klar til rejse / event" }
       ]
     },
-    { "week": 9, "label": "Rejseuge", "changes": [
+    { "week": 9,
+      "label": "Rejseuge", 
+      "excludeFromStats": true,
+      "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
@@ -229,7 +266,7 @@
     ] },
     {
       "week": 10,
-      "label": "Sent indmøde & Inspiration",
+      "label": "Normaluge",
       "changes": [
       ]
     },
@@ -243,6 +280,7 @@
     {
       "week": 12,
       "label": "Temadage & Påske",
+      "excludeFromStats": true,
       "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Temadage" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Temadage" },
@@ -300,7 +338,10 @@
         { "day": "ons", "start": "08:00", "end": "16:00", "type": "immersion", "targetBlock": "Idræt 1", "title": "Idræt 1 dag #3" }
       ]
     },
-    { "week": 22, "label": "Rejseuge", "changes": [
+    { "week": 22,
+      "label": "Rejseuge", 
+      "excludeFromStats": true,
+      "changes": [
         { "day": "man", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "tir", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Rejseuge" },
@@ -317,7 +358,7 @@
     },
     {
       "week": 24,
-      "label": "Sent indmøde & Folkemøde",
+      "label": "Folkemøde",
       "changes": [
         { "day": "ons", "start": "08:00", "end": "17:00", "type": "event", "title": "Folkemøde" },
         { "day": "tor", "start": "08:00", "end": "17:00", "type": "event", "title": "Folkemøde" },

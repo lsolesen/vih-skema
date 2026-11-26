@@ -681,8 +681,8 @@ body {
 
 .sim-split-grid {
     display: grid;
-    grid-template-columns: 1fr 1.55fr;
-    gap: 1.25rem;
+    grid-template-columns: 310px minmax(0, 2fr);
+    gap: 1rem;
     align-items: start;
 }
 
@@ -694,14 +694,15 @@ body {
     background: #ffffff;
     border: 1px solid var(--border-color);
     border-radius: 10px;
-    padding: 1.15rem;
+    padding: 0.95rem 1rem;
+    min-width: 0;
 }
 
 .sim-card-title {
-    font-size: 0.98rem;
+    font-size: 0.95rem;
     font-weight: 800;
-    margin-bottom: 0.85rem;
-    padding-bottom: 0.5rem;
+    margin-bottom: 0.7rem;
+    padding-bottom: 0.45rem;
     border-bottom: 1px solid var(--border-color);
 }
 
@@ -1137,134 +1138,6 @@ body {
     border-top: 1px solid var(--border-color);
 }
 
-/* ØNSKELISTE I SIDEBJÆLKEN (FAST RÆKKEFØLGE) */
-.sidebar-wishes-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.sb-wish-item {
-    border: 1px solid var(--border-color);
-    border-radius: 7px;
-    padding: 0.5rem 0.6rem;
-    background: #ffffff;
-    transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.sb-wish-item.is-scheduled {
-    background: #f8fafc;
-    border-color: #cbd5e1;
-}
-
-.sb-wish-item.is-pending {
-    background: #fffbeb;
-    border-color: #fcd34d;
-}
-
-.sb-wish-main-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 6px;
-}
-
-.sb-wish-left {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    min-width: 0;
-}
-
-.sb-wish-status-icon {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.72rem;
-    font-weight: 900;
-    flex-shrink: 0;
-    margin-top: 1px;
-}
-
-.sb-wish-status-icon.is-done {
-    background: #16a34a;
-    color: #ffffff;
-}
-
-.sb-wish-status-icon.is-open {
-    border: 1.5px solid #d97706;
-    background: #ffffff;
-    color: #d97706;
-}
-
-.sb-wish-title {
-    font-size: 0.8rem;
-    font-weight: 700;
-    line-height: 1.25;
-    color: var(--text-main);
-}
-
-.sb-wish-item.is-scheduled .sb-wish-title {
-    color: #475569;
-}
-
-.sb-wish-sub {
-    font-size: 0.68rem;
-    color: var(--text-muted);
-    margin-top: 2px;
-}
-
-.sb-wish-badge {
-    font-size: 0.67rem;
-    font-weight: 700;
-    background: #dcfce7;
-    color: #166534;
-    border: 1px solid #bbf7d0;
-    padding: 2px 6px;
-    border-radius: 4px;
-    white-space: nowrap;
-}
-
-.sb-wish-actions {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px dashed #fde68a;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-}
-
-.sb-wish-sug-box {
-    background: #ffffff;
-    border: 1px solid #fde68a;
-    border-radius: 5px;
-    padding: 4px 6px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.71rem;
-}
-
-.sb-wish-more-details summary {
-    font-size: 0.69rem;
-    font-weight: 700;
-    color: #92400e;
-    cursor: pointer;
-    user-select: none;
-}
-
-.sb-wish-more-body {
-    margin-top: 5px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-/* Forhindrer at kollaps-sektionerne bliver klemt sammen i 100vh sidebjælken */
 .sidebar-header,
 .sidebar-accordion,
 .sidebar-footer {
@@ -1275,7 +1148,6 @@ body {
     margin-top: auto;
 }
 
-/* ØNSKELISTE I SIDEBJÆLKEN (KOMPAKT VISNING) */
 .sidebar-wishes-list {
     display: flex;
     flex-direction: column;
@@ -1371,6 +1243,42 @@ body {
     flex-shrink: 0;
 }
 
+.sb-wish-actions {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed #fde68a;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sb-wish-sug-box {
+    background: #ffffff;
+    border: 1px solid #fde68a;
+    border-radius: 5px;
+    padding: 4px 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.71rem;
+}
+
+.sb-wish-more-details summary {
+    font-size: 0.69rem;
+    font-weight: 700;
+    color: #92400e;
+    cursor: pointer;
+    user-select: none;
+}
+
+.sb-wish-more-body {
+    margin-top: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 /* =========================================================
    SKEMAKORT-HANDLINGER & UGE-OVERRIDES
    ========================================================= */
@@ -1439,7 +1347,6 @@ body {
     opacity: 1;
 }
 
-/* Klikbare override-brikker direkte i uge-tidslinjen */
 .sim-mini-block.is-editable-override {
     cursor: pointer;
     transition: transform 0.1s ease, box-shadow 0.1s ease;
@@ -1460,12 +1367,6 @@ body {
 /* =========================================================
    KOMPAKT SKEMATOP, KONFLIKT-BADGES & BEGRÆNSNINGSMODAL
    ========================================================= */
-.sim-mini-block.is-cancel {
-    background: #fef2f2;
-    color: #991b1b;
-    border: 1px dashed #f87171;
-}
-
 .schedule-header-top {
     display: flex;
     justify-content: space-between;
@@ -1543,7 +1444,6 @@ body {
     filter: brightness(0.96);
 }
 
-/* Konflikt-markering på selve skemabrikken */
 .schedule-block.has-constraint-error {
     outline: 2px solid #dc2626;
     outline-offset: -2px;
@@ -1554,7 +1454,6 @@ body {
     outline-offset: -2px;
 }
 
-/* Bred modal til begrænsninger & fagønsker */
 .modal.modal-wide {
     max-width: 780px;
 }
@@ -1764,4 +1663,326 @@ body {
 
 .sb-wish-item.is-collapsible:not([open]) .sb-wish-chevron {
     transform: rotate(-90deg);
+}
+
+/* =========================================================
+   KALENDERNOTER UNDER UGESKEMAET I ÅRSPLANEN
+   ========================================================= */
+.sim-week-notes-box {
+    margin-top: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    background: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+
+.sim-week-notes-header {
+    font-size: 0.78rem;
+    color: #334155;
+    margin-bottom: 0.45rem;
+}
+
+.sim-week-notes-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sim-week-note-pill {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #1e293b;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+/* =========================================================
+   SLANK FAGBLOK-OPTÆLLING (ANTAL GANGE TYDELIGT + TIMER SMÅT UNDER)
+   ========================================================= */
+.sim-compact-stats-table {
+    table-layout: fixed;
+    width: 100%;
+    font-size: 0.75rem;
+}
+
+.sim-compact-stats-table th,
+.sim-compact-stats-table td {
+    padding: 0.34rem 0.26rem;
+    vertical-align: middle;
+}
+
+.sim-compact-stats-table th:first-child,
+.sim-compact-stats-table td:first-child {
+    width: 43%;
+}
+
+.sim-compact-stats-table th.sim-num-cell,
+.sim-compact-stats-table td.sim-num-cell {
+    width: 19%;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.sim-fag-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1.2;
+    word-break: break-word;
+}
+
+.sim-fag-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.sim-main-num {
+    font-size: 0.94rem;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #0f172a;
+}
+
+.sim-sub-note {
+    font-size: 0.63rem;
+    line-height: 1.15;
+    color: #64748b;
+    margin-top: 1px;
+}
+
+
+/* =========================================================
+   SMALLE PERIODE-SØJLER & RYDDELIG FORSTYRRKSELS-LAYOUT
+   ========================================================= */
+.macro-overview-table .macro-week-th {
+    width: 132px;
+}
+
+.macro-overview-table .macro-period-th,
+.macro-overview-table .macro-period-cell {
+    width: 14px;
+    min-width: 14px;
+    max-width: 14px;
+    padding: 0 1px !important;
+    text-align: center !important;
+    vertical-align: stretch !important;
+}
+
+.macro-overview-table .macro-period-th {
+    font-size: 0.62rem;
+    letter-spacing: -0.02em;
+    padding-top: 0.55rem !important;
+    padding-bottom: 0.55rem !important;
+}
+
+.macro-week-cell {
+    vertical-align: top !important;
+}
+
+.macro-week-label {
+    font-size: 0.72rem;
+    color: #64748b;
+    line-height: 1.25;
+    margin-top: 1px;
+}
+
+.macro-theme-inline {
+    font-size: 0.68rem;
+    color: #92400e;
+    font-weight: 700;
+}
+
+.macro-period-bar {
+    width: 100%;
+    height: 100%;
+    min-height: 34px;
+    opacity: 0.85;
+}
+
+.macro-period-bar.is-start {
+    opacity: 1;
+    box-shadow: inset 0 2px 0 rgba(15, 23, 42, 0.35);
+}
+
+.macro-period-bar.is-empty {
+    background: transparent;
+}
+
+.macro-change-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.macro-change-time {
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1.15;
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+.macro-change-title {
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.macro-impact-line {
+    font-size: 0.68rem;
+    line-height: 1.2;
+    opacity: 0.9;
+    margin-top: 1px;
+}
+
+.macro-change-divider {
+    border: none;
+    border-top: 1px dashed rgba(0, 0, 0, 0.12);
+    margin: 4px 0;
+}
+
+/* =========================================================
+   SAMMENHÆNGENDE PERIODE-SØJLER, START/SLUT & TEMAUGE-TONING
+   ========================================================= */
+.macro-overview-table {
+    border-collapse: collapse;
+}
+
+.macro-overview-table .macro-week-th {
+    width: 132px;
+}
+
+.macro-overview-table .macro-period-th,
+.macro-overview-table .macro-period-cell {
+    width: 18px;
+    min-width: 18px;
+    max-width: 18px;
+    padding: 0 !important;
+    text-align: center !important;
+    position: relative;
+}
+
+.macro-overview-table .macro-period-th {
+    font-size: 0.62rem;
+    letter-spacing: -0.02em;
+    padding-top: 0.55rem !important;
+    padding-bottom: 0.55rem !important;
+}
+
+.macro-overview-table .macro-period-cell {
+    border-bottom: none !important;
+    vertical-align: stretch;
+}
+
+.macro-period-bar {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 2px;
+    box-sizing: border-box;
+}
+
+.macro-period-bar.is-start {
+    border-top: 2.5px solid rgba(15, 23, 42, 0.65);
+}
+
+.macro-period-bar.is-end {
+    border-bottom: 2.5px solid rgba(15, 23, 42, 0.55);
+}
+
+.macro-period-code {
+    font-size: 0.56rem;
+    font-weight: 900;
+    line-height: 1;
+    color: #ffffff;
+    text-shadow: 0 1px 1px rgba(15, 23, 42, 0.45);
+    user-select: none;
+}
+
+.macro-period-bar.is-theme-week {
+    background: #cbd5e1 !important;
+    opacity: 0.75;
+}
+
+.macro-period-bar.is-theme-week .macro-period-code {
+    color: #334155;
+    text-shadow: none;
+}
+
+.macro-week-cell {
+    vertical-align: top !important;
+}
+
+.macro-week-label {
+    font-size: 0.72rem;
+    color: #64748b;
+    line-height: 1.25;
+    margin-top: 1px;
+}
+
+.macro-theme-inline {
+    font-size: 0.68rem;
+    color: #92400e;
+    font-weight: 700;
+}
+
+.macro-change-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.macro-change-time {
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1.15;
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+.macro-change-title {
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.macro-impact-line {
+    font-size: 0.68rem;
+    line-height: 1.2;
+    opacity: 0.9;
+    margin-top: 1px;
+}
+
+.macro-change-divider {
+    border: none;
+    border-top: 1px dashed rgba(0, 0, 0, 0.12);
+    margin: 4px 0;
+}
+
+.macro-overview-table .macro-period-cell {
+    border-bottom: none !important;
+    position: relative;
+}
+
+.macro-period-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 2px;
+    box-sizing: border-box;
 }
