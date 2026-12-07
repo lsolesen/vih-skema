@@ -545,6 +545,21 @@ function hasLocalCalendarEdits(calId) {
     );
 }
 
+function ensureReloadPlanButton() {
+    if (!dom.semesterSelect) return null;
+    let btn = document.getElementById('btn-reload-calendar-plan');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-reload-calendar-plan';
+        btn.className = 'btn btn-outline btn-sm';
+        btn.textContent = '↻ Genindlæs plan';
+        btn.title = 'Genindlæs semesterplanen fra JSON (kun planen, ikke grundskemaet)';
+        dom.semesterSelect.insertAdjacentElement('afterend', btn);
+    }
+    return btn;
+}
+
 function populateSemesterDropdown() {
     if (!dom.semesterSelect) return;
     dom.semesterSelect.innerHTML = '';
@@ -1641,6 +1656,30 @@ export function initSimulator(customCallbacks = {}) {
     };
 
     populateSemesterDropdown();
+
+    const btnReloadPlan = ensureReloadPlanButton();
+    btnReloadPlan?.addEventListener('click', () => {
+        const cal = getActiveCalendar();
+        if (!cal) return;
+
+        if (hasLocalCalendarEdits(cal.id)) {
+            const ok = confirm(
+                `Du har lokale ændringer til semesterplanen (${cal.name}) — ønsker, uge-overrides eller temauge-markeringer.\n\n` +
+                `Vil du overskrive disse lokale plan-ændringer og genindlæse planen fra JSON? (Selve grundskemaet påvirkes ikke.)`
+            );
+            if (!ok) return;
+
+            const map = loadThemeWeeksMap();
+            delete map[cal.id];
+            saveThemeWeeksMap(map);
+            resetLocalCalendarEdits(cal.id);
+        }
+
+        syncedCalFeeds.delete(cal.id);
+        delete liveCsvNotesByCal[cal.id];
+
+        renderSemesterSimulation();
+    });
 
     dom.simExcludeThemeWeek?.addEventListener('change', (e) => {
         const cal = getActiveCalendar();

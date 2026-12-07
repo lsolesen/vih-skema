@@ -5,7 +5,7 @@
   "schedule": [
     { "id": "ny2_m0", "day": "man", "title": "Morgenmotion", "start": "07:00", "end": "07:25", "note": "Dyp, stræk eller gåtur" },
     { "id": "ny2_m1", "day": "man", "title": "Morgenmad", "start": "07:30", "end": "07:55" },
-    { "id": "ny2_m2", "day": "man", "title": "Morgensamling", "start": "08:00", "end": "08:45", "note": "Fællessang" },
+    { "id": "ny2_m2", "day": "man", "title": "Fællessang", "start": "08:00", "end": "08:45", "note": "Fællessang" },
     { "id": "ny2_m3", "day": "man", "title": "Teammøde", "start": "08:45", "end": "09:30", "note": "Teammøde" },
     { "id": "ny2_m4", "day": "man", "title": "Inspirationsfag", "start": "10:00", "end": "11:50", "note": "Langt slot" },
     { "id": "ny2_m5", "day": "man", "title": "Frokost", "start": "12:00", "end": "12:30" },
@@ -54,7 +54,8 @@
     { "id": "ny2_f3", "day": "fre", "title": "Kompetencefag", "start": "10:00", "end": "11:50", "note": "Langt slot" },
     { "id": "ny2_f4", "day": "fre", "title": "Frokost", "start": "12:00", "end": "12:30" },
     { "id": "ny2_f5", "day": "fre", "title": "Rengøring", "start": "12:30", "end": "13:00" },
-    { "id": "ny2_f6", "day": "fre", "title": "Fællesskab", "start": "13:15", "end": "15:00", "note": "Fælles bevægelse & Fællessang" },
+    { "id": "ny2_f6", "day": "fre", "title": "Fællessang", "start": "14:00", "end": "15:00", "note": "Fællessang" },
+    { "id": "ny2_f10", "day": "fre", "title": "Fælles bevægelse", "start": "13:15", "end": "14:00", "note": "Fælles bevægelse" },
     { "id": "ny2_f8", "day": "fre", "title": "Weekendmøde", "start": "16:30", "end": "17:15", "note": "Klar til weekenden" },
     { "id": "ny2_f7", "day": "fre", "title": "Aftensmad", "start": "17:30", "end": "18:00" }
   ]
